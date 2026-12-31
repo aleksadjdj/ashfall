@@ -40,8 +40,10 @@ const guns=[[12,.26,42,1,1.1],[60,.085,19,1,1.8],[8,.78,23,10,1.6]]
 const kinds={alien:[88,2.1,10,2.12],spitter:[76,1.95,8,1.85],walker:[66,2.45,10,1.85],burst:[95,1.95,18,2.1],witch:[140,1.25,18,2.2],stinker:[85,1.5,7,1.85],stitcher:[110,1.6,12,2],runner:[41,4.85,7,1.65],crawler:[34,2.4,9,.58],boss:[2600,4.4,24,4.8],hound:[38,4.5,9,1.05]}
 const team=()=>[...players.values()]
 function refill(p){
- Object.assign(p,{y:0,vy:0,jumpPressed:false,hp:100,ammo:guns.map(g=>g[0]),shove:null,gear:[0,0,0,4,4,5,build.some(b=>b.type==='turret'&&b.owner===p.id)?0:1,8,3],gun:0,cd:0,reload:0,down:0,fire:false,slow:0,effects:{},lastHit:""})
+ Object.assign(p,{y:0,vy:0,jumpPressed:false,hp:100,ammo:guns.map(g=>g[0]),shove:null,gear:[0,0,0,4,4,5,build.some(b=>b.type==='turret'&&b.owner===p.id)?0:1,8,3],gun:0,cd:0,reload:0,down:0,fire:false,slow:0,effects:{},lastHit:"",fallen:0,standAt:0,immuneUntil:0,helpId:0})
 }
+let grace=5,wallTime=0,history=[]
+function record(msg){history.unshift(Math.floor(wallTime)+"s  "+msg);history.length=Math.min(4,history.length)}
 let musicMode=false,lastFast=false,lastKick=-Infinity,kickAge=99,bossSent=false,elapsedLoop=0,restEnd=0,round=0,rounds=0,breakLeft=0,quota=0,roundLeft=0,roundStart=0
 function start(){
  score.reset();level=1;time=0
@@ -50,6 +52,7 @@ function start(){
 }
 function wave(now){
  layout();blocks=cover;build=[];items=[];events=[];mobs=[]
+ grace=5;wallTime=0;history=[];record("Level "+level+" ready")
  epoch=now;speed=1;song=score.position(level,0);wait=0
  total=level===1?150:Math.round(total*1.2)
  musicMode=lastFast=bossSent=false;lastKick=-Infinity;kickAge=99;quota=elapsedLoop=0;spawned=kills=round=breakLeft=0;phase='wave';next=.25
@@ -89,6 +92,11 @@ sockets.on('connection',(ws,req)=>{
  }
  if(phase==='rest')return
  if(m.start&&(phase==='lobby'||phase==='lost'))start()
+ if(m.assist===true&&p.hp&&!p.fallen){
+  const other=nearby(p)
+  if(other){stand(other);record(p.name+' helped '+other.name)}
+ }
+ if(p.fallen)return
  if(![m.a,m.b,m.k,m.g].every(Number.isFinite))return
  p.a=m.a%6.283185307179586;p.b=clamp(m.b,-1.5,1.5);p.k=m.k&63
  const g=clamp(m.g|0,0,8)
@@ -167,10 +175,26 @@ function decay(p,dt){
   else p.effects[key]-=dt
  }
 }
-function hurt(p,n,enemy=false){
+function nearby(p){
+ if(!p.hp||p.fallen||safe(p))return
+ return team().filter(q=>q.hp&&q.fallen&&Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)<=3&&!horde.obstacle(p,q,blocks,0))
+  .sort((a,b)=>dist(p,a)-dist(p,b))[0]
+}
+function stand(p){
+ p.fallen=p.standAt=0
+ p.immuneUntil=wallTime+10
+}
+function trip(p,m,roll=rand()){
+ if(!p.hp||safe(p)||p.fallen||wallTime<p.immuneUntil||roll>=(m.type==='boss'?.35:.12))return
+ p.standAt=wallTime+2.5;p.fallen=2.5
+ p.fire=p.hold=p.jumpPressed=false;p.k=0
+ p.shove={x:Math.sin(m.a),z:-Math.cos(m.a),left:.24}
+ record(p.name+' knocked down')
+}
+function hurt(p,n,enemy=false,source){
  if(!p.hp||safe(p))return
- if(enemy&&p.hp>0)events.push(['impact',p.id,n])
- p.hp=Math.max(0,p.hp-n);if(!p.hp){p.down=12;cleanse(p)}else afflict(p,enemy)}
+ if(enemy&&p.hp>0)events.push(['impact',p.id,Math.min(n,p.hp),enemy,source?.x,source?.z])
+ p.hp=Math.max(0,p.hp-n);if(!p.hp){p.down=12;stand(p);cleanse(p)}else afflict(p,enemy)}
 function hit(m,n,owner){
  if(m.hp<=0)return
  m.hp-=n;events.push(['blood',m.x,(m.y||0)+m.h*.57,m.z,m.hp<=0?35:10])
@@ -189,7 +213,7 @@ function zone(o,type,life,r,owner){items.push({id:++id,x:o.x,z:o.z,y:.1,type,lif
 function blast(o,r,n,owner,friendly=0){
  events.push(['boom',o.x,.65,o.z,100])
  for(const m of mobs)if(n&&m.hp>0&&dist(m,o)<r)hit(m,n,owner)
- for(const p of team())if(p.hp&&dist(p,o)<r&&friendly)hurt(p,friendly,o.type)
+ for(const p of team())if(p.hp&&dist(p,o)<r&&friendly)hurt(p,friendly,o.type,o)
  for(const b of build)if(dist(b,o)<r)b.hp-=friendly
 }
 // Transform the ray into the dog's frame so a side shot can hit its long body.
@@ -264,7 +288,7 @@ function leap(m,t,dt){
   const d=dist(m,p)
   if(!p.hp||safe(p)||d>3.6||horde.obstacle(m,p,cover,0))continue
   const a=d>.05?Math.atan2(p.x-m.x,p.z-m.z):m.a
-  hurt(p,38,'boss')
+  hurt(p,38,'boss',m)
   p.shove={x:Math.sin(a),z:Math.cos(a),left:.36}
  }
  for(const b of build)if(dist(m,b)<4)b.hp-=170
@@ -318,7 +342,7 @@ function projectile(o,dt){
  o.x+=v[0]*stop;o.y+=v[1]*stop;o.z+=v[2]*stop;o.vy-=o.g*dt
  if(!impact)return
  const acid=o.type==='spit'
- if(victim)hurt(victim,acid?8:11,acid?'spitter':'alien')
+ if(victim)hurt(victim,acid?8:11,acid?'spitter':'alien',o)
  else if(wall?.hp)wall.hp-=acid?16:20
  if(acid&&(!wall||o.y>=wall.h)){
   const h=wall?.h??(victim?floorAt(victim):0)
@@ -344,9 +368,9 @@ function tick(dt=.05){
  }
  let dx=!!(p.k&8)-!!(p.k&4),dz=!!(p.k&1)-!!(p.k&2),s=movementPenalty(p)*(p.k&16&&!p.effects.fatigue&&!p.effects.choke?6:4)*rush()*dt/(Math.hypot(dx,dz)||1)
  move(p,(Math.cos(p.a)*dx+Math.sin(p.a)*dz)*s,(Math.sin(p.a)*dx-Math.cos(p.a)*dz)*s)
- if(safe(p)){cleanse(p);p.fire=p.hold=false;continue}
+ if(safe(p)){if(p.fallen)stand(p);cleanse(p);p.fire=p.hold=false;continue}
  decay(p,dt)
- if(!p.hp)continue
+ if(!p.hp||p.fallen)continue
  movementPenalty(p)
  p.cd-=dt*(p.effects.shock?.55:1)
  if(p.reload>0&&(p.reload-=dt*(p.effects.concussion?.5:1))<=0)p.ammo[p.gun]=guns[p.gun][0]
@@ -425,7 +449,7 @@ function tick(dt=.05){
  if(close){
  if(ready&&t.hp&&m.cd<=0){
  if(m.type==='burst'){hit(m,999,0);continue}
- hurt(t,m.dmg,m.type);m.cd=m.type==='hound'?.85:1
+ hurt(t,m.dmg,m.type,m);trip(t,m);m.cd=m.type==='hound'?.85:1
  if(m.type==='stinker')zone(m,'gas',3,2)
  if(boss)blast(m,3,0,0,6)
  }
@@ -454,6 +478,11 @@ function advance(now){
  }
  song=score.position(level,(now-epoch)/1000)
  const clock=(now-epoch)/1000
+ wallTime=clock;grace=Math.max(0,5-clock)
+ for(const p of team())if(p.fallen){
+  if(p.standAt<=clock)stand(p)
+  else p.fallen=p.standAt-clock
+ }
  const track=score.tracks[song.index],cues=track?.cues||[]
  const fast=song.bpm>=160
  // Trigger only on entry into a blast section. Keep enemies, traps and shots alive.
@@ -461,16 +490,16 @@ function advance(now){
  const looped=elapsedLoop!==song.loop
  elapsedLoop=song.loop
  function begin(n){
-  round=n;spawned=0;next=.01
+  round=n;spawned=0;next=.01;record("Wave "+n+" / "+(clock<5.1?"opening":musicMode?"music":"timer"))
   quota=Math.min(80,Math.round((16+4*(players.size-1))*total/150*1.5**(round-1)))
  }
  song.analyzing=!!track?.browserTiming&&!musical&&clock<6
- if(song.analyzing){
+ if(grace>0){
   quota=round=spawned=breakLeft=roundLeft=0
  }else if(musical){
-  if(!musicMode){round=spawned=quota=0;lastFast=false}
+  if(!musicMode)lastFast=false
   musicMode=true;breakLeft=0
-  if(fast&&(!lastFast||looped)&&clock-lastKick>=3){
+  if(!round||(fast&&(!lastFast||looped)&&clock-lastKick>=3)){
    lastKick=clock;begin(round+1)
   }
   kickAge=clock-lastKick
@@ -486,8 +515,8 @@ function advance(now){
   roundLeft=Math.max(0,roundStart+combat-song.offset)
   breakLeft=round<rounds&&!roundLeft?roundStart+combat+6-song.offset:0
  }
- if(!bossSent&&!breakLeft&&team().some(p=>p.hp&&!safe(p)&&p.z<map.gates[1].z)){
-  phase='boss';bossSent=true
+ if(!grace&&!bossSent&&!breakLeft&&team().some(p=>p.hp&&!safe(p)&&p.z<map.gates[1].z)){
+  phase='boss';bossSent=true;record('Warden arrival')
   for(let i=0;i<level;i++)spawn('boss')
  }
  const target=song.bpm>=160?1.8:song.bpm>=140?1.32:song.bpm>=105?1:song.bpm>=80?.72:.45
@@ -499,8 +528,8 @@ function advance(now){
 setInterval(()=>{
  advance(performance.now())
  const upcoming=score.tracks[score.indexAt(level+1)].title
- for(const p of team())p.safe=safe(p)
- const data=JSON.stringify({musicMode,kickAge:Number.isFinite(kickAge)?kickAge:99,quota,spawned,song,upcoming,round,rounds,breakLeft,roundLeft,speed,rush:rush(),phase,level,total,kills,time,wait,players:team(),mobs,build,items,events},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
+ for(const p of team()){p.safe=safe(p);p.helpId=nearby(p)?.id||0}
+ const data=JSON.stringify({grace,history,musicMode,kickAge:Number.isFinite(kickAge)?kickAge:99,quota,spawned,song,upcoming,round,rounds,breakLeft,roundLeft,speed,rush:rush(),phase,level,total,kills,time,wait,players:team(),mobs,build,items,events},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
  for(const ws of players.keys())if(ws.bufferedAmount<131072)ws.send(data)
  events=[]
 },50)

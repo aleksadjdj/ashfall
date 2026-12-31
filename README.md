@@ -10,7 +10,7 @@ This build expects HTTPS termination at the host. Keep the LAN build for local p
 
 Do not commit passwords or .env files.
 
-Waves start when a track enters a blast section (tempo cue of 160 or higher).
+The first wave starts after five seconds. Later waves start when a track enters a blast section (tempo cue of 160 or higher).
 A three-second cooldown prevents rapid repeat triggers. The host gives
 each wave up to eight seconds to spawn, subject to the live enemy limit.
 Tracks with no blast cues and silent games use timed waves. Living enemies
@@ -25,3 +25,5 @@ jumping and slow you. Runners and gas disable sprint. Alien shock
 slows firing. Explosions slow reloading. Witches halve healing.
 Stitchers snare and Wardens stagger. Repeat hits refresh the timer.
 The strongest movement penalty wins. Shelter clears all effects.
+
+See CHANGELOG.md for the Rescue update. Press G for live enemy counts and E to help up a knocked-down teammate within 3 m. B toggles the white and black pulse.
