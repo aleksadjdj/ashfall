@@ -31,7 +31,7 @@ function layout(){
  nav=cover.filter(b=>b.type!=='safe').concat(map.refuge)
  trees=nav.filter(b=>['pine','house','refuge','fence'].includes(b.type))
 }
-function safe(p){return Math.abs(p.x-map.refuge.x)<6.4&&p.z<-38.55&&p.z>-47.5}
+function safe(p){return Math.abs(p.x-map.refuge.x)<6.4&&p.z<map.door.z-.05&&p.z>map.refuge.z-map.refuge.d/2}
 function inside(x,z,r){return town.overlaps({x,z,w:r*2,d:r*2},map.refuge)}
 layout()
 function mapData(){return JSON.stringify({...map,layoutId})}
@@ -57,7 +57,7 @@ function wave(now){
  const data=mapData()
  for(const ws of players.keys())ws.send(data)
  team().forEach((p,i)=>{
-  refill(p);p.x=i*2-3;p.z=44;p.k=0;p.hold=false;p.levelScore=0;p.levelKills=0
+  refill(p);p.x=i*2-3;p.z=map.route[0].z;p.k=0;p.hold=false;p.levelScore=0;p.levelKills=0
  })
 }
 function intermission(now){
@@ -75,7 +75,7 @@ sockets.on('connection',(ws,req)=>{
  if(!p){
  if(typeof m.join!=='string')return
  if(players.size>=4)return ws.close(4000,'Squad full')
- p={id:++id,name:m.join.replace(/[^a-z0-9 _-]/gi,'').trim().slice(0,14)||'Scout',x:0,z:44,a:0,b:0,k:0,score:0,kills:0,levelKills:0,levelScore:0}
+ p={id:++id,name:m.join.replace(/[^a-z0-9 _-]/gi,'').trim().slice(0,14)||'Scout',x:0,z:map.route[0].z,a:0,b:0,k:0,score:0,kills:0,levelKills:0,levelScore:0}
  refill(p);players.set(ws,p);ws.send(JSON.stringify({you:p.id}));return
  }
  if(typeof m.tempo==='string'){
@@ -103,7 +103,7 @@ sockets.on('connection',(ws,req)=>{
  if(!players.size)phase='lobby'})
 })
 function spawn(type){
- const a=rand()*Math.PI*2,r=49/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a)))
+ const a=rand()*Math.PI*2
  let [hp,speed,dmg,h]=kinds[type]
  // Keep the fastest special enemies controllable during blast beats.
  speed*=type==='runner'?1.2:type==='boss'||type==='witch'?1.25:1.4
@@ -114,16 +114,17 @@ function spawn(type){
  for(let i=0;i<100;i++){
   const angle=a+i*2.4,radius=(type==='spitter'?12:type==='alien'?17:18)+rand()*6
   x=anchor.x+radius*Math.sin(angle);z=anchor.z+radius*Math.cos(angle)
-  if(Math.max(Math.abs(x),Math.abs(z))>48||inside(x,z,1.2)||coll(x,z,1)||live.some(p=>dist({x,z},p)<10)||mobs.some(m=>dist({x,z},m)<1.5))continue
+  if(Math.max(Math.abs(x),Math.abs(z))>73||inside(x,z,1.2)||coll(x,z,1)||live.some(p=>dist({x,z},p)<10)||mobs.some(m=>dist({x,z},m)<1.5))continue
   if(i<35&&map.gates.some(g=>(anchor.z-g.z)*(z-g.z)<0))continue
   found=true;break
  }
  if(!found)return
  mobs.push({...(type==='boss'?{y:0,jumpCD:.5+rand()*2}:{}),id:++id,type,x,z,hp,max:hp,speed,dmg,h,a:0,cd:0})
+ return true
 }
 function coll(x,z,r){return blocks.find(o=>Math.abs(o.x-x)<o.w/2+r&&Math.abs(o.z-z)<o.d/2+r)}
 function move(p,x,z,r=.32){
- let a=clamp(p.x+x,-49.6,49.6),b=clamp(p.z+z,-49.6,49.6)
+ let a=clamp(p.x+x,-74.6,74.6),b=clamp(p.z+z,-74.6,74.6)
  const blocked=(x,z)=>p.vy===undefined?(inside(x,z,r)||coll(x,z,r)):blocks.some(o=>
   (o.type==='pine'||o.h>p.y+.001)&&Math.abs(o.x-x)<o.w/2+r&&Math.abs(o.z-z)<o.d/2+r)
  if(!blocked(a,p.z))p.x=a
@@ -203,7 +204,7 @@ function use(p){
  }else{
  let x=Math.round(p.x+3*Math.sin(p.a)),z=Math.round(p.z-3*Math.cos(p.a)),w=g===6?1:3,d=1
  if(Math.abs(v[0])>Math.abs(v[2]))[w,d]=[d,w]
- if(inside(x,z,5)||map.gates.some(g=>dist(g,{x,z})<5)||Math.max(Math.abs(x),Math.abs(z))>48||coll(x,z,Math.max(w,d)/2+.05)||[...team(),...mobs].some(o=>dist({x,z},o)<Math.max(w,d)/2+.4||o.jump&&dist({x,z},o.jump)<Math.max(w,d)/2+1.3))return
+ if(inside(x,z,5)||map.gates.some(g=>dist(g,{x,z})<5)||Math.max(Math.abs(x),Math.abs(z))>73||coll(x,z,Math.max(w,d)/2+.05)||[...team(),...mobs].some(o=>dist({x,z},o)<Math.max(w,d)/2+.4||o.jump&&dist({x,z},o.jump)<Math.max(w,d)/2+1.3))return
  build.push({x,z,w,d,h:g===6?1.3:1.55,type:g===6?'turret':'wall',hp:g===6?160:300,owner:p.id,cd:0,a:p.a})
  blocks=cover.concat(build)
  }
@@ -308,7 +309,7 @@ function tick(dt=.05){
  time+=dt
  for(const p of team()){
  if(Date.now()-p.last>500)p.k=p.hold=p.fire=0
- if(!p.hp){p.fire=false;if((p.down-=dt)<=0){p.hp=65;p.y=p.vy=0;p.jumpPressed=false;const mate=team().find(q=>q!==p&&q.hp&&!safe(q));p.x=mate?.x??0;p.z=mate?.z??44;p.y=mate?.y??0}continue}
+ if(!p.hp){p.fire=false;if((p.down-=dt)<=0){p.hp=65;p.y=p.vy=0;p.jumpPressed=false;const mate=team().find(q=>q!==p&&q.hp&&!safe(q));p.x=mate?.x??0;p.z=mate?.z??map.route[0].z;p.y=mate?.y??0}continue}
  vertical(p,dt)
  if(p.shove){
   const v=p.shove,step=Math.min(dt,v.left)*23*v.left/.36
@@ -327,8 +328,9 @@ function tick(dt=.05){
   const slot=spawned%20
   const roster=['walker','walker','alien','walker','spitter','runner','walker','walker','hound','hound',
    'walker','burst','walker','crawler','walker','witch','walker','stitcher','stinker','walker']
-  spawn(roster[slot]);spawned++
-  next=.29/(1+.26*(players.size-1))
+  if(spawn(roster[slot]))spawned++
+  // Fit larger waves into the available song time even during breakdowns.
+  next+=Math.min(.29/(1+.26*(players.size-1)),.85*roundLeft*speed/Math.max(1,quota-spawned))
  }
  for(const o of [...items]){
  o.life-=dt
@@ -336,7 +338,7 @@ function tick(dt=.05){
  if(o.v){
  o.v[1]-=14*dt
  const x=o.x+o.v[0]*dt,z=o.z+o.v[2]*dt,b=coll(x,z,.1)
- if((b&&b.h>o.y)||Math.max(Math.abs(x),Math.abs(z))>49.6)o.v[0]=o.v[2]=0
+ if((b&&b.h>o.y)||Math.max(Math.abs(x),Math.abs(z))>74.6)o.v[0]=o.v[2]=0
  else{o.x=x;o.z=z}
  o.y=Math.max(.1,o.y+o.v[1]*dt)
  if(o.y<=.1||o.life<=0){
@@ -432,7 +434,7 @@ function advance(now){
  if(number!==round){
   round=number;roundStart=(round-1)*(combat+6);breakLeft=0
   spawned=0;next=.05;phase='wave'
-  quota=Math.min(80,Math.round((16+4*(players.size-1)+3*(round-1))*total/150))
+  quota=Math.min(80,Math.round((16+4*(players.size-1))*total/150*1.5**(round-1)))
  }
  roundLeft=Math.max(0,roundStart+combat-song.offset)
  if(round<rounds&&roundLeft===0){

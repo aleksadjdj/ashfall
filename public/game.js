@@ -19,7 +19,7 @@ const cube=new T.BoxGeometry(),mat=new T.MeshLambertMaterial(),color=new T.Color
 function batch(n,material=mat){
  let b=new T.InstancedMesh(cube,material,n);b.count=0;b.frustumCulled=false;scene.add(b);return b
 }
-const terrain=batch(27000),dyn=batch(14500),glow=batch(7000,new T.MeshBasicMaterial())
+const terrain=batch(36000),dyn=batch(14500),glow=batch(7000,new T.MeshBasicMaterial())
 let dst=terrain
 function box(x,y,z,w,h,d,c,a=0,p=0,B=dst){
  if(B.count>=B.instanceMatrix.count)return
@@ -47,28 +47,28 @@ scene.add(sky)
 const orb=new T.Mesh(cube,new T.MeshBasicMaterial({color:0xfff4b0,fog:false}));scene.add(orb)
 const pick=a=>a[Math.floor(R()*a.length)]
 box(0,-.55,0,240,1,240,0x55573f)
-for(let x=-52;x<52;x+=2)for(let z=-52;z<52;z+=2){
+for(let x=-77;x<77;x+=2)for(let z=-77;z<77;z+=2){
  box(x+1,-.11,z+1,2,.22,2,pick([0x64653d,0x64613c,0x595e3a,0x666b43]))
  if(R()<.4)box(x+2*R(),.1,z+2*R(),.09,.2+R()*.2,.1,0x818040)
 
 }
-for(let i=0;i<450;i++){
- let a=R()*PI*2,r=54/Math.max(Math.abs(S(a)),Math.abs(C(a)))+R()*34,x=S(a)*r,z=C(a)*r,h=4+R()*10
+for(let i=0;i<620;i++){
+ let a=R()*PI*2,r=79/Math.max(Math.abs(S(a)),Math.abs(C(a)))+R()*34,x=S(a)*r,z=C(a)*r,h=4+R()*10
  box(x,h*.32,z,.62,h*.66,.62,0x402b29)
  for(let j=0;j<5;j++){let w=h*(.44-j*.085);box(x,h*(.44+j*.14),z,w,h*.16,w,pick([0x153a35,0x234537,0x1b3933]))}
 }
 for(let i=0;i<80;i++){
  let a=i*.28,h=12+R()*24
- for(let j=0;j<4;j++)box(S(a)*106,h*j*.25,C(a)*106,24-5*j,h*.5,24-5*j,j===3&&h>28?0xb4b4ab:0x454659)
+ for(let j=0;j<4;j++)box(S(a)*135,h*j*.25,C(a)*135,24-5*j,h*.5,24-5*j,j===3&&h>28?0xb4b4ab:0x454659)
 }
-for(let j=0;j<4;j++)for(let i=-49;i<=49;i+=2){
- let a=j*PI/2,x=i*C(a)-50.5*S(a),z=i*S(a)+50.5*C(a)
+for(let j=0;j<4;j++)for(let i=-74;i<=74;i+=2){
+ let a=j*PI/2,x=i*C(a)-75.5*S(a),z=i*S(a)+75.5*C(a)
  box(x,1,z,.28,2.2,.28,0x45342e)
  for(let y of [.6,1.45])box(x,y,z,2,.22,.16,0x79523b,a)
- if(i%8===1){box(x,2.2,z,.45,.22,.45,0x29242b);box(x,2.5,z,.3,.46,.3,0xffb639,0,0,glow)}
+ if((i+74)%8===0){box(x,2.2,z,.45,.22,.45,0x29242b);box(x,2.5,z,.3,.46,.3,0xffb639,0,0,glow)}
 }
 const lanterns=glow.count
-for(let [x,z] of [[-41,-51],[39,51],[51,-36],[-51,31]]){
+for(let [x,z] of [[-61,-76],[59,76],[76,-56],[-76,51]]){
  for(let i of [-2,2])for(let j of [-2,2])box(x+i,4,z+j,.5,8,.5,0x433330)
  box(x,8,z,6,1,6,0x783924);box(x,9.5,z,4,2,4,0x382d2d)
  box(x,10,z,4.1,.6,4.1,0xffc45c);box(x,11,z,6,.6,6,0x392a2b)
@@ -88,8 +88,8 @@ for(const [x,z] of pits){
  for(const a of [.72,-.72])box(x,.2,z,1.08,.18,.19,0x321d19,a)
 }
 }
-for(let i=0;i<112;i++){
- const x=(scatter()-.5)*92,z=(scatter()-.5)*92
+for(let i=0;i<230;i++){
+ const x=(scatter()-.5)*142,z=(scatter()-.5)*142
  if(Math.hypot(x,z-4)<3)continue
  for(let j=0;j<4;j++){
   const a=scatter()*6,u=x+scatter()*1.9,v=z+scatter()*1.9
@@ -271,7 +271,7 @@ function guide(s){
  const title=g?'GATE 0'+(town.gates.indexOf(g)+1):'SAFE HOUSE'
  hud('goalText',me.safe?'SHELTERED':title+' · '+Math.ceil(Math.hypot(goal.x-me.x,goal.z-me.z))+' m')
  hud('rescued',safe+'/'+alive.length+' SAFE')
- $('timeBar').style.width=(me.safe?100:Math.max(0,Math.min(99,(44-me.z)/82.55*100)))+'%'
+ $('timeBar').style.width=(me.safe?100:Math.max(0,Math.min(99,(town.route[0].z-me.z)/(town.route[0].z-town.door.z+.05)*100)))+'%'
 }
 
 function crate(o){
@@ -792,12 +792,12 @@ function frame(ms){
  sun.intensity=.23+light*.92;sun.position.set(.34,Math.abs(day)+.19,-C(angle))
  orb.position.set(25,day*78,-C(angle)*78).multiplyScalar(day<-.1?-1:1);orb.scale.setScalar(day<-.1?5:10)
  orb.material.color.set(day<-.1?0xbadfff:0xd8a46f)
- for(let j=0;j<32;j++)box((j*53+tm*.48)%120-60,18+j%6*2,(j*87)%112-56,8+j%9,1.6,5,0xebdcca)
+ for(let j=0;j<32;j++)box((j*53+tm*.48)%170-85,18+j%6*2,(j*87)%162-81,8+j%9,1.6,5,0xebdcca)
  lights.forEach(l=>l.intensity=0)
  hand.visible=!!play&&!!me.hp
  if(!play){
- cam.position.set(0,1.25,44);cam.rotation.set(.064,-.035,0)
- for(let [i,type] of ['walker','burst','runner','crawler','witch'].entries())model({x:[2.1,4.4,-.3,1.3,6.5][i],z:[40,38,37,40,34][i],a:3.6,type,h:[2,2.4,1.8,.58,2.4][i],id:i},t*.33)
+ cam.position.set(0,1.25,69);cam.rotation.set(.064,-.035,0)
+ for(let [i,type] of ['walker','burst','runner','crawler','witch'].entries())model({x:[2.1,4.4,-.3,1.3,6.5][i],z:[65,63,62,65,59][i],a:3.6,type,h:[2,2.4,1.8,.58,2.4][i],id:i},t*.33)
  }else{
  const view=smooth(me,blend)
  cam.position.set(view.x,view.y+(me.hp?1.62:.52),view.z);cam.rotation.set(pitch,-aim,0)
