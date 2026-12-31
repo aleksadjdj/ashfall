@@ -1,5 +1,11 @@
 # Ashfall change log
 
+## Arsenal update
+
+- Press 0 and left-click to run the chainsaw for four seconds. It cuts targets in front of you within 2.65 metres. It recharges automatically in ten seconds. Switching equipment does not reset the timer.
+- Equip the machine gun with 2 and right-click to launch a grenade. Each player gets three per level, separate from pipe bombs. Grenades explode on impact.
+- Each player can place three turrets per level with 7. Destroyed turrets do not refund a placement.
+
 ## Roadblocks and boulders
 
 - The main road has staggered concrete dividers, crates and rocks. Follow the amber arrows around them or jump over them.

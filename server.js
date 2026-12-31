@@ -40,7 +40,7 @@ const guns=[[12,.26,42,1,1.1],[60,.085,19,1,1.8],[8,.78,23,10,1.6]]
 const kinds={alien:[88,2.1,10,2.12],spitter:[76,1.95,8,1.85],walker:[66,2.45,10,1.85],burst:[95,1.95,18,2.1],witch:[140,1.25,18,2.2],stinker:[85,1.5,7,1.85],stitcher:[110,1.6,12,2],runner:[41,4.85,7,1.65],crawler:[34,2.4,9,.58],boss:[2600,4.4,24,4.8],hound:[38,4.5,9,1.05]}
 const team=()=>[...players.values()]
 function refill(p){
- Object.assign(p,{y:0,vy:0,jumpPressed:false,hp:100,ammo:guns.map(g=>g[0]),shove:null,gear:[0,0,0,4,4,5,build.some(b=>b.type==='turret'&&b.owner===p.id)?0:1,8,3],gun:0,cd:0,reload:0,down:0,fire:false,slow:0,effects:{},lastHit:"",fallen:0,standAt:0,immuneUntil:0,helpId:0})
+ Object.assign(p,{y:0,vy:0,jumpPressed:false,hp:100,ammo:guns.map(g=>g[0]),shove:null,gear:[0,0,0,4,4,5,3,8,3],grenades:3,grenadeAt:0,sawEnd:-10,sawPulse:0,gun:0,cd:0,reload:0,down:0,fire:false,slow:0,effects:{},lastHit:"",fallen:0,standAt:0,immuneUntil:0,helpId:0})
 }
 let grace=5,wallTime=0,history=[]
 function record(msg){history.unshift(Math.floor(wallTime)+"s  "+msg);history.length=Math.min(4,history.length)}
@@ -99,9 +99,15 @@ sockets.on('connection',(ws,req)=>{
  if(p.fallen)return
  if(![m.a,m.b,m.k,m.g].every(Number.isFinite))return
  p.a=m.a%6.283185307179586;p.b=clamp(m.b,-1.5,1.5);p.k=m.k&63
- const g=clamp(m.g|0,0,8)
+ const g=clamp(m.g|0,0,9)
  if(g!==p.gun){p.reload=0;p.gun=g;p.fire=false}
  p.hold=!!m.hold&&g===1;p.last=Date.now()
+ if(m.grenade===true&&g===1&&p.hp&&!safe(p)&&p.grenades&&wallTime>=p.grenadeAt&&(phase==='wave'||phase==='boss')){
+  const [x,y,z]=dir(p)
+  items.push({id:++id,type:'grenade',owner:p.id,x:p.x,y:p.y+1.5,z:p.z,vx:x*24,vy:y*24+3,vz:z*24,g:14,life:3.8})
+  p.grenades--;p.grenadeAt=wallTime+.55
+  events.push(['thump',p.id])
+ }
  if(m.jump&&p.hp)p.jumpPressed=true
  if(m.fire)p.fire=true
  if(m.r&&g<3&&p.ammo[g]<guns[g][0]&&!p.reload)p.reload=guns[g][4]
@@ -237,6 +243,16 @@ function shot(p,y,v,n){
  events.push(['line',p.x,y,p.z,p.x+t*v[0],y+t*v[1],p.z+t*v[2],p.id,!!target])
  if(target)hit(target,n*(head?2:1),p.id)
 }
+function cut(p){
+ if(p.gun!==9||wallTime>=p.sawEnd||wallTime<p.sawPulse)return
+ p.sawPulse=Math.max(wallTime,p.sawPulse)+.095
+ for(const m of mobs){
+  const dx=m.x-p.x,dz=m.z-p.z,d=Math.hypot(dx,dz)
+  if(m.hp<=0||d>2.65||(m.y||0)>p.y+2||(m.y||0)+m.h<p.y)continue
+  if(dx*Math.sin(p.a)-dz*Math.cos(p.a)<d*.5||horde.obstacle(p,m,blocks,.01))continue
+  hit(m,32,p.id)
+ }
+}
 function use(p){
  let g=p.gun,v=dir(p)
  if(g<3){
@@ -247,7 +263,11 @@ function use(p){
  if(!p.ammo[g])p.reload=reload
  return
  }
- if(!p.gear[g]||g===6&&build.some(b=>b.type==='turret'&&b.owner===p.id))return
+ if(g===9){
+  if(wallTime>=p.sawEnd+10){p.sawEnd=wallTime+4;p.sawPulse=wallTime}
+  return
+ }
+ if(!p.gear[g])return
  if(g===8){if(p.hp===100)return;p.hp=Math.min(100,p.hp+(p.effects.curse?30:60))}
  else if(g<6){
  items.push({id:++id,type:['pipe','fuel','flare'][g-3],x:p.x,y:p.y+1.62,z:p.z,v:v.map(x=>x*16),life:2.5,owner:p.id})
@@ -354,11 +374,24 @@ function projectile(o,dt){
   const t=ray(o,o.y,v,b,b.w+.1+2*radius,b.h+.05+radius,b.d+.1+2*radius)
   if(t<=stop){stop=t;wall=b;impact=true}
  }
- for(const p of team())if(p.hp&&!safe(p)){
+ if(o.type==='grenade'){
+  for(const m of mobs)if(m.hp>0){
+   const t=ray(o,o.y,v,m,1,m.h,1,m.y||0)
+   if(t<stop){stop=t;impact=true}
+  }
+ }else for(const p of team())if(p.hp&&!safe(p)){
   const t=ray(o,o.y,v,p,.77+2*radius,1.88+2*radius,.77+2*radius,p.y-radius)
   if(t<stop){stop=t;victim=p;impact=true}
  }
  o.x+=v[0]*stop;o.y+=v[1]*stop;o.z+=v[2]*stop;o.vy-=o.g*dt
+ if(o.type==='grenade'){
+  if(impact||o.life<=0){
+   o.life=0
+   events.push(['boom',o.x,o.y,o.z,72])
+   for(const m of mobs)if(m.hp>0&&Math.hypot(o.x-m.x,o.z-m.z,o.y-(m.y||0)-m.h/2)<=5)hit(m,210,o.owner)
+  }
+  return
+ }
  if(!impact)return
  if(radius){
   o.life=0
@@ -407,6 +440,7 @@ function tick(dt=.05){
  p.cd-=dt*(p.effects.shock?.55:1)
  if(p.reload>0&&(p.reload-=dt*(p.effects.concussion?.5:1))<=0)p.ammo[p.gun]=guns[p.gun][0]
  if((p.fire||p.hold)&&p.cd<=0&&p.reload<=0)use(p)
+ cut(p)
  p.fire=false
  }
  if(!breakLeft&&(!musicMode||roundLeft>0)&&spawned<quota&&mobs.length<52+players.size*12&&(next-=dt)<=0){
@@ -419,7 +453,7 @@ function tick(dt=.05){
  }
  for(const o of [...items]){
  o.life-=dt
- if(o.type==='bolt'||o.type==='spit'||o.type==='boulder'){projectile(o,dt);continue}
+ if(o.type==='bolt'||o.type==='spit'||o.type==='boulder'||o.type==='grenade'){projectile(o,dt);continue}
  if(o.v){
  o.v[1]-=14*dt
  const x=o.x+o.v[0]*dt,z=o.z+o.v[2]*dt,b=coll(x,z,.1)
@@ -561,7 +595,7 @@ setInterval(()=>{
  advance(performance.now())
  const upcoming=score.tracks[score.indexAt(level+1)].title
  for(const p of team()){p.safe=safe(p);p.helpId=nearby(p)?.id||0}
- const data=JSON.stringify({grace,history,musicMode,kickAge:Number.isFinite(kickAge)?kickAge:99,quota,spawned,song,upcoming,round,rounds,breakLeft,roundLeft,speed,rush:rush(),phase,level,total,kills,time,wait,players:team(),mobs,build,items,events},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
+ const data=JSON.stringify({wallTime,grace,history,musicMode,kickAge:Number.isFinite(kickAge)?kickAge:99,quota,spawned,song,upcoming,round,rounds,breakLeft,roundLeft,speed,rush:rush(),phase,level,total,kills,time,wait,players:team(),mobs,build,items,events},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
  for(const ws of players.keys())if(ws.bufferedAmount<131072)ws.send(data)
  events=[]
 },50)

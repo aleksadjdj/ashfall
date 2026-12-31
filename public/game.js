@@ -530,7 +530,7 @@ function model(m,t){
  }
  if(type==='burst')part(0,.97,-.22,.91,.65,.45,skin)
 }
-const names=['Pistol','MG','Shotgun','Pipe','Molotov','Flare','Turret','Wall','Heal']
+const names=['Pistol','MG','Shotgun','Pipe','Molotov','Flare','Turret','Wall','Heal','Chainsaw']
 let state,me,myId,aim=0,pitch=0,gun=0,keys=0,hold=false,kick=0,marker=0,locked=false,ac
 const ws=new WebSocket('wss://'+location.host)
 const icons=[
@@ -543,9 +543,10 @@ const icons=[
  'M12 4H27V7H41V10H27V13H22V15L31 22H26L20 18L14 22H9L17 15V13H12Z M15 1H24V3H15Z',
  'M4 3H19V8H4Z M21 3H37V8H21Z M4 10H11V15H4Z M13 10H28V15H13Z M30 10H37V15H30Z M4 17H19V22H4Z M21 17H37V22H21Z',
  'M6 6H15V2H28V6H37V23H6Z M18 4V6H25V4Z M19 9V12H15V16H19V20H24V16H28V12H24V9Z'
+, 'M2 10H6V4H18V10H20V12H23V9L26 11L29 9L32 11L35 9L39 11L42 15L39 19L36 18L33 20L30 18L27 20L24 18H20V21H2Z M9 7V10H15V7Z M22 14V16H38V14Z'
 ].map(d=>'<svg class="gearIcon" viewBox="0 0 43 25" aria-hidden="true"><path fill-rule="evenodd" d="'+d+'"/></svg>')
 function equipment(selected,stock){
- return names.map((name,i)=>'<i class="'+(i===selected?'on':'')+'">'+(i+1)+icons[i]+name+(stock&&i>2?' '+stock[i]:'')+'</i>').join('')
+ return names.map((name,i)=>'<i class="'+(i===selected?'on':'')+'">'+((i+1)%10)+icons[i]+name+(stock&&i>2&&i<9?' '+stock[i]:'')+'</i>').join('')
 }
 $('loadout').innerHTML=equipment(0)
 function send(data={}){if(ws.readyState===1)ws.send(JSON.stringify({a:aim,b:pitch,g:gun,k:keys,hold,...data}))}
@@ -608,6 +609,7 @@ function effects([kind,x,y,z,n,u,v,owner,hit]){
  }
  if(kind==='warn'){tone(90,.8,false,.32);tone(0,.48,true,.21);return}
  if(kind==='break'){tone(0,.33,true,.35);tone(135,.18,false,.2)}
+ if(kind==='thump'){if(x===myId){tone(145,.32,false,.33);tone(0,.15,true,.24);kick=.13}return}
  if(kind==='impact'){
   if(x===myId)indicate(y,z,n,u)
   if(x===myId&&ac&&ac.currentTime-lastImpact>.085){
@@ -879,7 +881,10 @@ ws.onmessage=e=>{
  $('hp').style.setProperty('--health',health+'%')
  $('hp').style.setProperty('--tint',health<=25?'#ff5948':health<=50?'#ffb348':'#72e6b4')
  const wardens=s.phase==='boss'?s.mobs.filter(m=>m.type==='boss'):[]
- hud('ammo',icons[gun]+names[gun].toUpperCase()+'  '+(me.reload>0?'RELOAD':gun<3?me.ammo[gun]+' / ∞':'× '+me.gear[gun]),true)
+ const remaining=me.sawEnd-s.wallTime
+ const sawText=remaining>0?'RUN '+remaining.toFixed(1)+'s':remaining>-10?'EMPTY · '+(remaining+10).toFixed(1)+'s':'READY'
+ const ammo=gun===9?sawText:me.reload>0?'RELOAD':gun<3?me.ammo[gun]+' / ∞':'× '+me.gear[gun]
+ hud('ammo',icons[gun]+names[gun].toUpperCase()+'  '+ammo+(gun===1?'<br><small>RMB · GRENADE × '+me.grenades+'</small>':''),true)
  hud('squad',s.players.map(p=>p.name+(p.fallen?' ↓ '+p.fallen.toFixed(1)+'s':'')+' &nbsp; '+Math.ceil(p.hp)+' HP · '+p.kills+' kills · '+p.score+' PTS').join('<br>'),true)
  hud('bar',equipment(gun,me.gear),true)
  hud('loadout',equipment(gun),true)
@@ -898,8 +903,13 @@ $('go').onclick=()=>{
 }
 document.onpointerlockchange=()=>{locked=document.pointerLockElement===canvas;if(!locked)clearFX();keys=0;hold=false;send()}
 document.onmousemove=e=>{if(locked&&Math.abs(e.movementX)<350&&Math.abs(e.movementY)<350){aim+=e.movementX*.002;pitch=T.MathUtils.clamp(pitch-e.movementY*.002,-1.5,1.5)}}
-document.onmousedown=e=>{if(locked&&state?.phase!=='rest'&&e.button===0){hold=true;send({fire:true})}}
-document.onmouseup=()=>{hold=false;send()}
+document.oncontextmenu=e=>{if(locked)e.preventDefault()}
+document.onmousedown=e=>{
+ if(!locked||state?.phase==='rest'||!me?.hp||me.fallen)return
+ if(e.button===0){hold=true;send({fire:true})}
+ if(e.button===2&&gun===1){e.preventDefault();send({grenade:true})}
+}
+document.onmouseup=e=>{if(e.button===0){hold=false;send()}}
 const codes={KeyW:1,KeyS:2,KeyA:4,KeyD:8,ShiftLeft:16,ShiftRight:16}
 onkeydown=e=>{if(!locked||e.repeat)return;
  if(e.code==='KeyG'){$('debug').hidden=!$('debug').hidden;return}
@@ -911,12 +921,12 @@ onkeydown=e=>{if(!locked||e.repeat)return;
  if(e.code==='KeyM'){volume.value=+volume.value?0:55;setVolume();return}
  if(e.code==='KeyB'){if(!reduced.matches)pulse.click();return}
  if(e.code==='KeyV'){splatter.click();return}
- keys|=codes[e.code]||0;if(/^[1-9]$/.test(e.key))gun=+e.key-1;send({r:e.code==='KeyR'})}
+ keys|=codes[e.code]||0;if(/^[0-9]$/.test(e.key))gun=(+e.key+9)%10;send({r:e.code==='KeyR'})}
 onkeyup=e=>{keys&=~codes[e.code];send()}
-onwheel=e=>{if(locked){gun=(gun+Math.sign(e.deltaY)+9)%9;send()}}
+onwheel=e=>{if(locked){gun=(gun+Math.sign(e.deltaY)+10)%10;send()}}
 onblur=()=>{hold=false;keys=0;send()}
 const hand=new T.Group();cam.add(hand)
-let held=-1
+let held=-1,sawNoiseAt=0
 function weapon(){
  for(const child of hand.children)child.material.dispose();hand.clear();held=gun
  function add(x,y,z,w,h,d,c){
@@ -935,6 +945,15 @@ function weapon(){
  add(-.13,-.186,-.22,.15,.15,.41,0x45513e);add(-.067,-.111,-.42,.16,.136,.134,0x312827)
  for(let j=0;j<5;j++)add(0,.089,-.15-j*.047,.15,.021,.026,0x202127)
  }
+ }else if(gun===9){
+  add(0,0,-.13,.22,.19,.38,0xe36517)
+  add(0,.08,-.25,.225,.055,.125,0x22282a)
+  add(0,.18,-.19,.29,.035,.045,0x252529)
+  for(const x of [-.13,.13])add(x,.095,-.19,.034,.19,.045,0x29292b)
+  add(-.05,.01,-.68,.05,.15,.77,0xb2b6b0)
+  add(-.05,.01,-.68,.062,.055,.64,0x474c51)
+  for(let i=0;i<14;i++)for(const side of [-1,1])add(-.05,.01+side*.083,-.35-i*.053,.069,.026,.036,0x232326)
+  for(let i=0;i<5;i++)add(-.112,0,-.055-i*.026,.01,.105,.014,0x342e28)
  }else{
  add(0,.01,0,.14,.33,.14,[0x55525a,0x476636,0xcf3123,0x565f67,0x956535,0xe8e5ce][gun-3])
  add(0,.196,0,.075,.075,.075,0xff8424)
@@ -982,7 +1001,15 @@ function frame(ms){
  cam.position.set(view.x,view.y+(me.hp&&!me.fallen?1.62:.52),view.z);cam.rotation.set(pitch,-aim,me.fallen&&!reduced.matches?.18:0)
  if(held!==gun)weapon()
  hand.position.set(.235,-.236+(keys&15?S(t*13)*.012:0)-Math.min(.3,me.reload>0?me.reload:0),-.42+kick)
- hand.rotation.set(kick,.15,0)
+ hand.rotation.set(gun===9?.12:kick,gun===9?.37:.15,0)
+ if(gun===9&&hand.visible&&me.sawEnd>state.wallTime&&!me.safe){
+  hand.position.y+=.007*S(t*118)
+  hand.rotation.z=.018*C(t*94)
+  if(ac&&ac.currentTime>=sawNoiseAt){
+   sawNoiseAt=ac.currentTime+.065
+   tone(172+S(t*19)*24,.12,false,.14);tone(0,.11,true,.14)
+  }
+ }
  flash.intensity=kick*37
  for(const m of state.mobs){
   if(m.windup)boulder(m.x+.5*S(m.a),5.3,m.z-.5*C(m.a),.4,m.windup)
@@ -1014,6 +1041,11 @@ function frame(ms){
  let o=smooth(item,blend)
  if((o.x-view.x)**2+(o.z-view.z)**2>sight*sight)continue
  let {x,y,z,type,r}=o
+ if(type==='grenade'){
+  box(x,y,z,.23,.24,.23,0x41513f,t*8,t*5)
+  box(x,y,z,.25,.082,.25,0xffb62c,t*8,t*5,glow)
+  continue
+ }
  if(type==='boulder'){boulder(x,y,z,t*6,o.goal);continue}
  if(type==='bolt'||type==='spit'){
   const acid=type==='spit',size=acid?.26:.17
