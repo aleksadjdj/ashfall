@@ -292,10 +292,14 @@ function townDetails(map){
  box(x,3.76,z+4.5,5,1.34,.6,0x102622)
  sign('SAFE HOUSE',x,3.76,z+4.83,5,true)
  box(x,.046,z+4.42,4.6,.06,.31,0x5dffc8)
+ for(let i=1;i<map.road.length;i++){
+  const p=map.road[i-1],q=map.road[i],dx=q.x-p.x,dz=q.z-p.z
+  box((p.x+q.x)/2,.004,(p.z+q.z)/2,i%2?6.4:4,.007,Math.hypot(dx,dz)+1.8,0x4e5051,Math.atan2(dx,-dz))
+ }
  for(let i=1;i<map.route.length;i++){
   const p=map.route[i-1],q=map.route[i],dx=q.x-p.x,dz=q.z-p.z
   const a=Math.atan2(dx,-dz),len=Math.hypot(dx,dz)
-  box((p.x+q.x)/2,.004,(p.z+q.z)/2,4,.007,len+1.8,0x4e5051,a)
+
   for(let j=1;j<len;j+=3.6){
    const cx=p.x+dx*j/len,cz=p.z+dz*j/len
    for(const side of [-1,1])box(cx+side*C(a)*.26,.052,cz+side*S(a)*.26,.16,.026,.85,i===map.route.length-1?0x69ffc7:0xffb447,a-side*.75)
@@ -383,6 +387,12 @@ function crate(o){
   box(x,3.75,z,w+.08,.17,d+.08,0x61ffc2)
   return
  }
+ if(o.type==='divider'){
+  box(x,.16,z,w,.32,d,0x565961)
+  box(x,.72,z,w*.82,.96,d*.82,0x95938d)
+  for(let i=-2;i<=2;i++)box(x+(w>d?i*.37:0),.91,z+(d>w?i*.37:0),w>d?.36:.74,.35,d>w?.36:.74,i%2?0x25282c:0xff9e22)
+  return
+ }
  if(o.type==='rock'){
   box(x,h*.35,z,w,h*.7,d,0x5a5c58)
   box(x,h*.83,z,w*.86,h*.34,d*.85,0x747673)
@@ -456,6 +466,15 @@ function hound(m,t){
   }
  }
 }
+function boulder(x,y,z,spin,goal){
+ box(x,y,z,1.03,.96,.94,0x514c48,spin,spin*.7)
+ box(x,y+.04,z,.86,1.08,.88,0x8e8478,spin+.6,spin*.7+.45)
+ box(x,y,z,1.09,.12,1.01,0xff952c,spin,spin*.7,glow)
+ for(let i=0;i<24;i++){
+  const a=i*PI/12
+  box(goal.x+1.2*S(a),goal.y-.77,goal.z+1.2*C(a),.27,.09,.14,0xffb128,-a,0,glow)
+ }
+}
 function model(m,t){
  if(m.type==='hound'){hound(m,t);return}
  const {x,z,a,type}=m,[skin,shirt]=skins[type],crawl=type==='crawler',k=crawl?.78:m.h/1.9,f=type==='burst'?1.48:type==='boss'?1.25:1
@@ -480,8 +499,13 @@ function model(m,t){
  for(let i of [-1,1]){
  part(i*.15,y+.04,crawl?-.54:-.29,.125,.085,.055,type==='friend'?0x6ceaff:0xff4114,0,glow)
  if(!crawl)part(i*.18,.34,step*i*.15,.28,.68,.32,0x282834,step*i*.4)
- part(i*.417*f,y-.42,-.28,.21,.24,.88,shirt,i*.15*step)
- part(i*.417*f,y-.42,-.79,.215,.23,.23,skin)
+ if(m.windup){
+  part(i*.42,1.57,-.16,.25,.94,.28,shirt,-.33)
+  part(i*.32,1.97,-.24,.27,.24,.26,skin)
+ }else{
+  part(i*.417*f,y-.42,-.28,.21,.24,.88,shirt,i*.15*step)
+  part(i*.417*f,y-.42,-.79,.215,.23,.23,skin)
+ }
  if(type==='witch')part(i*.32,1.41,0,.15,1,.57,0x2b1a29)
  if(type==='boss')part(i*.5,1.4,0,.38,.38,.58,0xae3925)
  if(type==='stitcher')part(i*.22,1.6,-.32,.04,.4,.03,0x151519)
@@ -860,8 +884,10 @@ ws.onmessage=e=>{
  hud('bar',equipment(gun,me.gear),true)
  hud('loadout',equipment(gun),true)
  const assist=s.players.find(p=>p.id===me.helpId)
+ const incoming=wardens.some(m=>m.windup&&Math.hypot(me.x-m.windup.x,me.z-m.windup.z)<2)
+  ||s.items.some(o=>o.type==='boulder'&&Math.hypot(me.x-o.goal.x,me.z-o.goal.z)<2)
  const danger=wardens.some(m=>m.jump&&Math.hypot(me.x-m.jump.x,me.z-m.jump.z)<3.6)
- hud('msg',!me.hp?'Down · return in '+Math.ceil(me.down):me.fallen?'KNOCKED DOWN · UP IN '+me.fallen.toFixed(1)+'s':assist?'[E] HELP '+assist.name+' UP':danger?'DODGE  /  LEAP INCOMING':wardens.length?'WARDENS '+wardens.length+'/'+s.level+' · '+Math.ceil(wardens.reduce((sum,m)=>sum+m.hp,0))+' HP':gun===6&&!me.gear[6]?'Turret limit reached':gun===6||gun===7?'Click to build 3 m ahead · clear ground required':'')
+ hud('msg',!me.hp?'Down · return in '+Math.ceil(me.down):me.fallen?'KNOCKED DOWN · UP IN '+me.fallen.toFixed(1)+'s':assist?'[E] HELP '+assist.name+' UP':incoming?'SIDESTEP  /  ROCK INCOMING':danger?'DODGE  /  LEAP INCOMING':wardens.length?'WARDENS '+wardens.length+'/'+s.level+' · '+Math.ceil(wardens.reduce((sum,m)=>sum+m.hp,0))+' HP':gun===6&&!me.gear[6]?'Turret limit reached':gun===6||gun===7?'Click to build 3 m ahead · clear ground required':'')
 }
 $('go').onclick=()=>{
  ac??=new AudioContext();ac.resume()
@@ -959,6 +985,7 @@ function frame(ms){
  hand.rotation.set(kick,.15,0)
  flash.intensity=kick*37
  for(const m of state.mobs){
+  if(m.windup)boulder(m.x+.5*S(m.a),5.3,m.z-.5*C(m.a),.4,m.windup)
   if(m.jump){
    for(let i=0;i<36;i++){
     const angle=i*PI/18
@@ -987,6 +1014,7 @@ function frame(ms){
  let o=smooth(item,blend)
  if((o.x-view.x)**2+(o.z-view.z)**2>sight*sight)continue
  let {x,y,z,type,r}=o
+ if(type==='boulder'){boulder(x,y,z,t*6,o.goal);continue}
  if(type==='bolt'||type==='spit'){
   const acid=type==='spit',size=acid?.26:.17
   box(x,y,z,size,size,size,acid?0xd7ff40:0xffacff,t*3,t,glow)

@@ -30,8 +30,31 @@ function generate(){
   add('safe',x+dir*6.7,z,.6,9,4)
   add('safe',x+dir*4.65,z+4.5,4.7,.6,4)
  }
+ // Pave the original road and steer the arrows around staggered roadblocks.
+ const road=route.slice()
+ route.length=1
+ let lane=Math.random()<.5?-1:1
+ for(let i=1;i<road.length;i++){
+  const a=road[i-1],b=road[i],len=Math.hypot(b.x-a.x,b.z-a.z)
+  const dx=(b.x-a.x)/len,dz=(b.z-a.z)/len
+  const point=(u,v)=>({x:a.x+dx*u-dz*v,z:a.z+dz*u+dx*v})
+  if(i%2===1){
+   const count=Math.floor((len-4)/9)
+   for(let j=0;j<count;j++){
+    const u=(j+1)*len/(count+1)
+    const type=['crate','divider','rock'][Math.floor(random(0,3))]
+    const [w,d,h]=type==='crate'?[1.7,1.7,1.45]:type==='rock'?[1.6,1.6,.88]:Math.abs(dx)>Math.abs(dz)?[.85,2.3,1.2]:[2.3,.85,1.2]
+    const o={type,...point(u,-lane*.55),w,d,h,roadblock:true}
+    const via=[point(u-1.9,lane*2.25),point(u+1.9,lane*2.25)]
+    const test=[route.at(-1),...via,b]
+    if(cover.some(c=>overlaps(c,o,1.4))||test.slice(1).some((v,k)=>obstacle(test[k],v,[...cover,o],.88)))continue
+    cover.push(o);route.push(...via);lane*=-1
+   }
+  }
+  route.push(b)
+ }
  // Reserve a continuous corridor through all gates and the entrance.
- const reserved=o=>route.slice(1).some((end,i)=>obstacle(route[i],end,[o],2.65))
+ const reserved=o=>road.slice(1).some((end,i)=>obstacle(road[i],end,[o],3.3))
  const clear=o=>!reserved(o)&&!overlaps(o,refuge,2)&&!overlaps(o,{x:0,z:69,w:11,d:5},2)
   &&cover.every(b=>!overlaps(o,b,2.3))
  function place(type,count,dimensions){
@@ -52,6 +75,6 @@ function generate(){
   const o={x:random(-69,69),z:random(-63,65),w:1.7,d:1.7}
   if(!overlaps(o,refuge,2)&&!reserved(o)&&cover.every(b=>!overlaps(o,b,.25))&&pits.every(([x,z])=>Math.hypot(o.x-x,o.z-z)>5))pits.push([o.x,o.z])
  }
- return {cover,pits,gates,refuge,route,door}
+ return {cover,pits,gates,refuge,road,route,door}
 }
 module.exports={generate,overlaps}

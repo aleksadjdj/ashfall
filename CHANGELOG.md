@@ -1,5 +1,11 @@
 # Ashfall change log
 
+## Roadblocks and boulders
+
+- The main road has staggered concrete dividers, crates and rocks. Follow the amber arrows around them or jump over them.
+- Wardens can throw rocks from 9 to 29 metres. The amber ring marks the target. Sidestep when the warning appears. A direct hit deals 28 damage, staggers you and pushes you back. Rocks can damage barricades.
+- Regular enemies retain their melee knockdowns. Only Wardens leap.
+
 ## Rescue update
 
 - Each level opens with five seconds to prepare. The first wave starts when the countdown ends. Later waves follow fast music sections or the fallback timer. Live enemies stay on the map between waves.

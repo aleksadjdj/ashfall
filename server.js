@@ -327,20 +327,52 @@ function fireAt(m,t,d,dt){
  }
  return d<(acid?12:19)||m.aimTime>0
 }
+// Commit to a fixed point before release so sidestepping works at any tempo.
+function throwRock(m,t,d,dt){
+ m.rockCD=(m.rockCD||0)-dt
+ if(!m.windup){
+  if(m.jump||m.recover>0||m.rockCD>0||d<9||d>29||horde.obstacle(m,t,trees,.25))return false
+  m.windup={x:t.x,z:t.z,y:t.y+.85,left:1.25}
+  events.push(['warn',t.x,0,t.z]);record('Warden aiming rock')
+ }
+ const goal=m.windup
+ m.a=Math.atan2(goal.x-m.x,m.z-goal.z)
+ if((goal.left-=dt)>0)return true
+ const flight=.85+dist(m,goal)/40,g=13,y=4.9
+ items.push({type:'boulder',id:++id,x:m.x,y,z:m.z,goal,
+  vx:(goal.x-m.x)/flight,vz:(goal.z-m.z)/flight,vy:(goal.y-y)/flight+g*flight/2,g,life:3})
+ delete m.windup
+ m.rockCD=7;m.recover=.55;m.jumpCD=Math.max(1.6,m.jumpCD)
+ return true
+}
 function projectile(o,dt){
+ const radius=o.type==='boulder'?.48:0
  const v=[o.vx,o.vy-o.g*dt/2,o.vz]
- let stop=v[1]<0?Math.min(dt,-o.y/v[1]):dt,victim,wall
+ let stop=v[1]<0?Math.min(dt,(radius-o.y)/v[1]):dt,victim,wall
  let impact=stop<dt
  for(const b of [...blocks,map.door]){
-  const t=ray(o,o.y,v,b,b.w+.1,b.h+.05,b.d+.1)
+  const t=ray(o,o.y,v,b,b.w+.1+2*radius,b.h+.05+radius,b.d+.1+2*radius)
   if(t<=stop){stop=t;wall=b;impact=true}
  }
  for(const p of team())if(p.hp&&!safe(p)){
-  const t=ray(o,o.y,v,p,.77,1.88,.77,p.y)
+  const t=ray(o,o.y,v,p,.77+2*radius,1.88+2*radius,.77+2*radius,p.y-radius)
   if(t<stop){stop=t;victim=p;impact=true}
  }
  o.x+=v[0]*stop;o.y+=v[1]*stop;o.z+=v[2]*stop;o.vy-=o.g*dt
  if(!impact)return
+ if(radius){
+  o.life=0
+  events.push(['break',o.x,o.y,o.z,32])
+  if(wall?.hp)wall.hp-=85
+  if(victim){
+   hurt(victim,28,'boulder',o)
+   afflict(victim,'boss')
+   const speed=Math.hypot(o.vx,o.vz)||1
+   victim.shove={x:o.vx/speed,z:o.vz/speed,left:.31}
+   record(victim.name+' hit by rock')
+  }
+  return
+ }
  const acid=o.type==='spit'
  if(victim)hurt(victim,acid?8:11,acid?'spitter':'alien',o)
  else if(wall?.hp)wall.hp-=acid?16:20
@@ -387,7 +419,7 @@ function tick(dt=.05){
  }
  for(const o of [...items]){
  o.life-=dt
- if(o.type==='bolt'||o.type==='spit'){projectile(o,dt);continue}
+ if(o.type==='bolt'||o.type==='spit'||o.type==='boulder'){projectile(o,dt);continue}
  if(o.v){
  o.v[1]-=14*dt
  const x=o.x+o.v[0]*dt,z=o.z+o.v[2]*dt,b=coll(x,z,.1)
@@ -425,7 +457,7 @@ function tick(dt=.05){
  let d=dist(m,t)||.01,dx=(t.x-m.x)/d,dz=(t.z-m.z)/d
  m.a=Math.atan2(dx,-dz)
  let boss=m.type==='boss',r=boss?.84:.36,s=m.speed*dt
- if(boss&&leap(m,t,dt))continue
+ if(boss&&(throwRock(m,t,d,dt)||leap(m,t,dt)))continue
  if((m.type==='alien'||m.type==='spitter')&&fireAt(m,t,d,dt))continue
  if(m.type==='hound'){
   if(t.hp&&d<10&&!m.alert){events.push(['snarl',m.x,.7,m.z]);m.alert=true}
