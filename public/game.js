@@ -432,7 +432,7 @@ function model(m,t){
 }
 const names=['Pistol','MG','Shotgun','Pipe','Molotov','Flare','Turret','Wall','Heal']
 let state,me,myId,aim=0,pitch=0,gun=0,keys=0,hold=false,kick=0,marker=0,locked=false,ac
-const ws=new WebSocket('ws://'+location.host)
+const ws=new WebSocket('wss://'+location.host)
 function send(data={}){if(ws.readyState===1)ws.send(JSON.stringify({a:aim,b:pitch,g:gun,k:keys,hold,...data}))}
 setInterval(()=>{if(myId&&locked)send()},25)
 function tone(freq,length,noise=false,vol=.1){

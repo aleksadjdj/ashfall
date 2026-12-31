@@ -3,7 +3,9 @@ const http=require('http'),os=require('os'),fs=require('fs'),{WebSocketServer}=r
 const score=require('./score'),horde=require('./horde')
 let epoch=0,speed=1,song=null
 const port=Number(process.env.PORT)||3000
+const access=require('./access')
 const server=http.createServer((req,res)=>{
+ if(!access.gate(req,res))return
  const track=/^\/track\/\d+$/.test(req.url)&&score.tracks[Number(req.url.slice(7))]
  if(track?.file){
   if(track.browserTiming)res.setHeader('X-Analyze-Tempo','1')
@@ -17,11 +19,8 @@ const server=http.createServer((req,res)=>{
  res.setHeader('Content-Type',path.endsWith('js')?'text/javascript':'text/html')
  fs.createReadStream(__dirname+'/public/'+path).pipe(res)
 })
-const sockets=new WebSocketServer({server,maxPayload:16384})
-server.listen(port,'0.0.0.0',()=>{
- console.log('ASHFALL   |   Host: http://localhost:'+port)
- try{for(const a of Object.values(os.networkInterfaces()).flat())if(!a.internal&&a.family==='IPv4')console.log('LAN: http://'+a.address+':'+port)}catch{console.log("Use host LAN IP on port",port)}
-})
+const sockets=new WebSocketServer({server,maxPayload:16384,verifyClient:({req})=>req.url==='/'&&!!access.originOK(req)&&access.authorized(req)})
+server.listen(port,'0.0.0.0',()=>console.log('Ashfall listening on port',port))
 const players=new Map(),rand=Math.random,dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),clamp=(x,m,M)=>Math.max(m,Math.min(M,x))
 // The host publishes a single layout to all clients on each level change.
 const town=require('./town')
@@ -67,7 +66,7 @@ function intermission(now){
  for(const p of team()){p.fire=p.hold=false;p.k=0}
 }
 sockets.on('connection',(ws,req)=>{
- if(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host)return ws.close(1008)
+ ws.on('error',()=>{})
  ws.send(mapData())
  let p
  ws.on('message',raw=>{
