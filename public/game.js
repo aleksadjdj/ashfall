@@ -168,7 +168,7 @@ const banks=Array.from({length:34},(_,i)=>{
 function drift(t,low){
  for(let i=0;i<banks.length;i++){
   const {puff,x,z,rate}=banks[i]
-  const dx=wrap(x+t*rate-cam.position.x,68)-34,dz=wrap(z-cam.position.z,68)-34
+  const dx=wrap(x+t*(rate+1.1)-cam.position.x,68)-34,dz=wrap(z-cam.position.z,68)-34
   const d=Math.hypot(dx,dz)
   puff.visible=(!low||i<16)&&d>4&&d<32
   if(!puff.visible)continue
@@ -181,19 +181,22 @@ function drift(t,low){
 const rainCoords=new Float32Array(940*6),rainGeo=new T.BufferGeometry()
 rainGeo.setAttribute('position',new T.BufferAttribute(rainCoords,3).setUsage(T.DynamicDrawUsage))
 const drops=Array.from({length:940},()=>[scatter()*30,scatter()*14,scatter()*30,11+scatter()*6])
-const rain=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:0xbed5e6,transparent:true,opacity:.39,depthWrite:false}))
+const rain=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:0xbed5e6,transparent:true,opacity:.48,depthWrite:false}))
 rain.frustumCulled=false;scene.add(rain)
 const wrap=(x,n)=>x-n*Math.floor(x/n)
 function weather(t){
  const low=quality.value==='low',count=low?400:940
  drift(t,low)
+ const wind=4.3*t+4*S(.52*t)+.65*S(1.7*t),gust=4.3+2.08*C(.52*t)+1.105*C(1.7*t)
+ const cave=town?.gates.find(g=>g.kind==='cave')
  for(let j=0;j<count;j++){
   const [u,v,w,s]=drops[j],k=6*j
-  const x=cam.position.x+wrap(u+t*1.8-cam.position.x,30)-15
+  const x=cam.position.x+wrap(u+wind-cam.position.x,30)-15
   const z=cam.position.z+wrap(w-cam.position.z,30)-15
   const y=wrap(v-t*s,14)
+  if(cave&&Math.abs(x-cave.x)<4.2&&Math.abs(z-cave.z)<7){rainCoords.fill(0,k,k+6);continue}
   rainCoords[k]=x;rainCoords[k+1]=y;rainCoords[k+2]=z
-  rainCoords[k+3]=x-.052;rainCoords[k+4]=y+s*.027;rainCoords[k+5]=z
+  rainCoords[k+3]=x-gust*.032;rainCoords[k+4]=y+s*.032;rainCoords[k+5]=z
   // Follow ground impacts for 0.12 seconds with two diverging beads.
   const age=(14-y)/s
   if(age<.12&&Math.abs(x-cam.position.x)<8&&Math.abs(z-cam.position.z)<8){
@@ -233,6 +236,44 @@ function sign(text,x,y,z,width,green=false){
 function townDetails(map){
  town=map
  for(const [i,g] of map.gates.entries()){
+  if(g.kind==='bridge'){
+   const {x,z}=g
+   for(let j=-14;j<=14;j++)box(x,.018,z+j*.5,8,.035,.475,pickSeed([0x715445,0x544439,0x614938]))
+   for(const side of [-1,1]){
+    const u=x+side*4
+    for(const y of [.42,1.16])box(u,y,z,.22,.18,14,0xab5a32)
+    for(let j=-6;j<=6;j+=2){
+     box(u,.7,z+j,.3,1.4,.32,0x323e49)
+     box(u,1.42,z+j,.26,.12,.3,0xffc359)
+     if(Math.abs(j)===6){
+      box(u,2.8,z+j,.52,5.6,.54,0x813c2e)
+      box(u,5.68,z+j,.54,.24,.56,0xffb244)
+     }
+     box(u,3.9-(36-j*j)*.064,z+j,.08,(36-j*j)*.128+2,.08,0x393332)
+    }
+    for(let j=-6;j<6;j+=.25)box(u,2.55+.068*j*j,z+j,.16,.23,.32,0x262b31)
+   }
+   box(x,5.08,z+6,8,.38,.4,0x823b2b)
+   sign('BRIDGE',x,5,z+6.25,4)
+   continue
+  }
+  if(g.kind==='cave'){
+   const {x,z}=g
+   box(x,8.6,z,9,3,14,0x343844)
+   for(let j=-7;j<=7;j++){
+    box(x,7.2,z+j,8.8,1+scatter()*1.5,1.24,0x484952)
+    for(const side of [-1,1]){
+     box(x+side*3.84,5.2,z+j,.9,2+scatter()*2,1.3,0x414453)
+     if(j%3===0){
+      box(x+side*3.92,2.4,z+j,.33,4.8,.38,0x735038)
+      box(x+side*3.68,2.6,z+j,.22,.5,.2,0xffb542)
+     }
+    }
+   }
+   for(const j of [-6,0,6])box(x,4.95,z+j,8,.4,.45,0x634938)
+   sign('CAVE',x,4.95,z+6.28,4)
+   continue
+  }
   for(const side of [-1,1]){
    box(g.x+side*4.28,2.2,g.z,.52,4.4,1.2,0xff9816)
    for(let k=0;k<4;k++)box(g.x+side*4.28,.43+k,g.z,.54,.4,1.24,0x202a32)
@@ -257,7 +298,7 @@ function townDetails(map){
   box((p.x+q.x)/2,.004,(p.z+q.z)/2,4,.007,len+1.8,0x4e5051,a)
   for(let j=1;j<len;j+=3.6){
    const cx=p.x+dx*j/len,cz=p.z+dz*j/len
-   for(const side of [-1,1])box(cx+side*C(a)*.26,.023,cz+side*S(a)*.26,.16,.026,.85,i===map.route.length-1?0x69ffc7:0xffb447,a-side*.75)
+   for(const side of [-1,1])box(cx+side*C(a)*.26,.052,cz+side*S(a)*.26,.16,.026,.85,i===map.route.length-1?0x69ffc7:0xffb447,a-side*.75)
   }
  }
 }
@@ -268,7 +309,7 @@ function guide(s){
  const a=Math.atan2(goal.x-me.x,me.z-goal.z)-aim
  $('compass').style.transform='rotate('+a+'rad)'
  $('compass').hidden=me.safe
- const title=g?'GATE 0'+(town.gates.indexOf(g)+1):'SAFE HOUSE'
+ const title=g?g.kind.toUpperCase()+' 0'+(town.gates.indexOf(g)+1):'SAFE HOUSE'
  hud('goalText',me.safe?'SHELTERED':title+' · '+Math.ceil(Math.hypot(goal.x-me.x,goal.z-me.z))+' m')
  hud('rescued',safe+'/'+alive.length+' SAFE')
  $('timeBar').style.width=(me.safe?100:Math.max(0,Math.min(99,(town.route[0].z-me.z)/(town.route[0].z-town.door.z+.05)*100)))+'%'
@@ -276,6 +317,40 @@ function guide(s){
 
 function crate(o){
  let {x,z,w,h,d}=o
+ if(o.type==='river'){
+  box(x,.032,z,w,.055,d,0x16435b)
+  for(let j=0;j<w*2;j++)box(x+(scatter()-.5)*(w-2),.067,z+(scatter()-.5)*13, .45+scatter()*1.3,.02,.09,pickSeed([0x417894,0x528ca3,0x24546f]))
+  for(const side of [-1,1]){
+   box(x,.54,z+side*6.8,w,1.08,.4,0x364955)
+   box(x,1.16,z+side*6.8,w,.16,.44,0xd18a35)
+  }
+  return
+ }
+ if(o.type==='cliff'){
+  box(x,4.5,z,w,9,d,0x303640)
+  for(let j=0;j<w;j+=3){
+   const width=Math.min(3,w-j),u=x-w/2+j+width/2
+   box(u,9,z,width,1+scatter()*6,13,0x434551)
+   for(const side of [-1,1]){
+    const h=6+scatter()*5
+    box(u,h/2,z+side*6.5,width,h,1.1,pickSeed([0x4a4952,0x363b45,0x52515d]))
+   }
+  }
+  return
+ }
+ if(o.type==='wreck'){
+  box(x,.59,z,w,.8,d,0x70382d)
+  box(x-.28,1.21,z,2.76,.56,1.9,0x25313b)
+  box(x-.28,1.51,z,2.8,.1,1.94,0x935545)
+  for(const side of [-1,1]){
+   box(x,1.23,z+side*.96,.16,.61,.06,0x70382d)
+   for(const j of [-1,1]){
+    box(x+side*1.53,.36,z+j*1.02,.73,.72,.32,0x171c23)
+    box(x+side*2.4,.76,z+j*.75,.06,.2,.35,side>0?0xffd483:0xb82d22)
+   }
+  }
+  return
+ }
  if(o.type==='house'){
   const wall=pickSeed([0x755047,0x52646a,0x918069,0x535857])
   box(x,h*.5,z,w,h,d,wall)
@@ -435,6 +510,25 @@ let state,me,myId,aim=0,pitch=0,gun=0,keys=0,hold=false,kick=0,marker=0,locked=f
 const ws=new WebSocket('wss://'+location.host)
 function send(data={}){if(ws.readyState===1)ws.send(JSON.stringify({a:aim,b:pitch,g:gun,k:keys,hold,...data}))}
 setInterval(()=>{if(myId&&locked)send()},25)
+// Filter a short loop of generated noise for steady rainfall and gusts.
+function stormSound(){
+ const noise=ac.createBufferSource(),buf=ac.createBuffer(1,ac.sampleRate*4,ac.sampleRate)
+ const samples=buf.getChannelData(0)
+ for(let i=0;i<samples.length;i++)samples[i]=R()*2-1
+ noise.buffer=buf;noise.loop=true
+ for(const [hz,level] of [[320,.13],[4300,.018]]){
+  const filter=ac.createBiquadFilter(),gain=ac.createGain()
+  filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=.8
+  gain.gain.value=level
+  noise.connect(filter).connect(gain).connect(ac.destination)
+  if(hz===320){
+   const gust=ac.createOscillator(),depth=ac.createGain()
+   gust.frequency.value=.083;depth.gain.value=.075
+   gust.connect(depth).connect(gain.gain);gust.start()
+  }
+ }
+ noise.start()
+}
 function tone(freq,length,noise=false,vol=.1){
  if(!ac)return
  let node,g=ac.createGain()
@@ -698,10 +792,24 @@ ws.onmessage=e=>{
   $('progress').style.width=(s.wait*10)+'%'
  }
  if(s.song){
-  hud('wave','<b>L'+String(s.level).padStart(2,'0')+'</b> · WAVE '+s.round+'/'+s.rounds+' · '+clock(s.roundLeft)+' · '+s.kills+' K',true)
-  hud('lull',me.safe?'SAFE HOUSE · WAIT FOR SQUAD':s.breakLeft?'REGROUP   /   WAVE '+((s.round%s.rounds)+1)+' IN '+Math.ceil(s.breakLeft)+'s':'')
+  const wave=s.song.analyzing?'ANALYZING':s.musicMode?(s.round?'WAVE '+s.round:'WAITING FOR KICK'):'WAVE '+s.round+'/'+s.rounds+' · '+clock(s.roundLeft)
+  hud('wave','<b>L'+String(s.level).padStart(2,'0')+'</b> · '+wave+' · '+s.mobs.length+' LIVE · '+s.kills+' K',true)
+  hud('lull',me.safe?'SAFE HOUSE · WAIT FOR SQUAD':s.musicMode&&s.kickAge<2?'BLAST   /   WAVE '+s.round:s.breakLeft?'NEXT WAVE IN '+Math.ceil(s.breakLeft)+'s':'')
+  if(!$('debug').hidden){
+   const mode=s.song.analyzing?'ANALYZING':s.musicMode?'KICK':s.song.silent?'TIMER · NO AUDIO':'TIMER'
+   const fx={slow:'move −30%',snare:'move −60%',cripple:'move −45%, no jump',stagger:'move −50%',fatigue:'no sprint',choke:'no sprint',poison:'−2 HP/s',bleed:'−1.5 HP/s',curse:'healing −50%',shock:'fire rate −45%',concussion:'reload −50%'}
+   hud('debug',[
+    'DEBUG   [G]   '+mode,
+    'Tempo '+s.song.bpm+'   Speed '+s.speed.toFixed(2)+'×',
+    'Spawned '+s.spawned+'/'+s.quota+'   Live '+s.mobs.length,
+    'Last hit   '+(me.lastHit||'—'),
+    ...Object.entries(me.effects).map(([k,t])=>k+' '+t.toFixed(1)+'s  '+fx[k])
+   ].join('\n'))
+  }
   guide(s)
  }
+ const statuses=Object.entries(me.effects||{})
+ hud('conditions',statuses.map(([key,t])=>key.toUpperCase()+' '+t.toFixed(1)+'s').join('  ·  '))
  const health=Math.ceil(me.hp)
  hud('hpText',health+' HP')
  $('hp').style.setProperty('--health',health+'%')
@@ -711,11 +819,11 @@ ws.onmessage=e=>{
  hud('squad',s.players.map(p=>p.name+' &nbsp; '+Math.ceil(p.hp)+' HP · '+p.kills+' kills · '+p.score+' PTS').join('<br>'),true)
  hud('bar',names.map((n,i)=>'<i class="'+(i===gun?'on':'')+'">'+(i+1)+'<br>'+n+(i>2?' '+me.gear[i]:'')+'</i>').join(''),true)
  const danger=wardens.some(m=>m.jump&&Math.hypot(me.x-m.jump.x,me.z-m.jump.z)<3.6)
- hud('msg',!me.hp?'Down · return in '+Math.ceil(me.down):danger?'DODGE  /  LEAP INCOMING':wardens.length?'WARDENS '+wardens.length+'/'+s.level+' · '+Math.ceil(wardens.reduce((sum,m)=>sum+m.hp,0))+' HP':me.slow>0?'Snared':gun===6&&!me.gear[6]?'Turret limit reached':gun===6||gun===7?'Click to build 3 m ahead · clear ground required':'')
+ hud('msg',!me.hp?'Down · return in '+Math.ceil(me.down):danger?'DODGE  /  LEAP INCOMING':wardens.length?'WARDENS '+wardens.length+'/'+s.level+' · '+Math.ceil(wardens.reduce((sum,m)=>sum+m.hp,0))+' HP':gun===6&&!me.gear[6]?'Turret limit reached':gun===6||gun===7?'Click to build 3 m ahead · clear ground required':'')
 }
 $('go').onclick=()=>{
  ac??=new AudioContext();ac.resume()
- if(!musicGain){musicGain=ac.createGain();musicGain.connect(ac.destination);setVolume()}
+ if(!musicGain){stormSound();musicGain=ac.createGain();musicGain.connect(ac.destination);setVolume()}
  if(!myId){send({join:$('nick').value});return}
  canvas.requestPointerLock()
  if(['lost','lobby'].includes(state?.phase))send({start:true})
@@ -726,6 +834,7 @@ document.onmousedown=e=>{if(locked&&state?.phase!=='rest'&&e.button===0){hold=tr
 document.onmouseup=()=>{hold=false;send()}
 const codes={KeyW:1,KeyS:2,KeyA:4,KeyD:8,ShiftLeft:16,ShiftRight:16}
 onkeydown=e=>{if(!locked||e.repeat)return;
+ if(e.code==='KeyG'){$('debug').hidden=!$('debug').hidden;return}
  if(e.code==='KeyF'){stats.checked=!stats.checked;stats.onchange();return}
  if(state?.phase==='rest'&&e.code!=='KeyM'&&e.code!=='KeyV'&&e.code!=='KeyB')return
  if(e.code==='Space'){e.preventDefault();send({jump:true});return}

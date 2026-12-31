@@ -29,7 +29,7 @@ function layout(){
  map=town.generate();layoutId++
  cover=map.cover;pits=map.pits
  nav=cover.filter(b=>b.type!=='safe').concat(map.refuge)
- trees=nav.filter(b=>['pine','house','refuge','fence'].includes(b.type))
+ trees=nav.filter(b=>['pine','house','refuge','fence','cliff','river'].includes(b.type))
 }
 function safe(p){return Math.abs(p.x-map.refuge.x)<6.4&&p.z<map.door.z-.05&&p.z>map.refuge.z-map.refuge.d/2}
 function inside(x,z,r){return town.overlaps({x,z,w:r*2,d:r*2},map.refuge)}
@@ -40,9 +40,9 @@ const guns=[[12,.26,42,1,1.1],[60,.085,19,1,1.8],[8,.78,23,10,1.6]]
 const kinds={alien:[88,2.1,10,2.12],spitter:[76,1.95,8,1.85],walker:[66,2.45,10,1.85],burst:[95,1.95,18,2.1],witch:[140,1.25,18,2.2],stinker:[85,1.5,7,1.85],stitcher:[110,1.6,12,2],runner:[41,4.85,7,1.65],crawler:[34,2.4,9,.58],boss:[2600,4.4,24,4.8],hound:[38,4.5,9,1.05]}
 const team=()=>[...players.values()]
 function refill(p){
- Object.assign(p,{y:0,vy:0,jumpPressed:false,hp:100,ammo:guns.map(g=>g[0]),shove:null,gear:[0,0,0,4,4,5,build.some(b=>b.type==='turret'&&b.owner===p.id)?0:1,8,3],gun:0,cd:0,reload:0,down:0,fire:false,slow:0})
+ Object.assign(p,{y:0,vy:0,jumpPressed:false,hp:100,ammo:guns.map(g=>g[0]),shove:null,gear:[0,0,0,4,4,5,build.some(b=>b.type==='turret'&&b.owner===p.id)?0:1,8,3],gun:0,cd:0,reload:0,down:0,fire:false,slow:0,effects:{},lastHit:""})
 }
-let elapsedLoop=0,restEnd=0,round=0,rounds=0,breakLeft=0,quota=0,roundLeft=0,roundStart=0
+let musicMode=false,lastFast=false,lastKick=-Infinity,kickAge=99,bossSent=false,elapsedLoop=0,restEnd=0,round=0,rounds=0,breakLeft=0,quota=0,roundLeft=0,roundStart=0
 function start(){
  score.reset();level=1;time=0
  for(const p of team()){p.score=0;p.kills=0}
@@ -52,7 +52,7 @@ function wave(now){
  layout();blocks=cover;build=[];items=[];events=[];mobs=[]
  epoch=now;speed=1;song=score.position(level,0);wait=0
  total=level===1?150:Math.round(total*1.2)
- spawned=kills=round=breakLeft=0;phase='wave';next=.25
+ musicMode=lastFast=bossSent=false;lastKick=-Infinity;kickAge=99;quota=elapsedLoop=0;spawned=kills=round=breakLeft=0;phase='wave';next=.25
  rounds=song.duration<24?1:Math.max(2,Math.round(song.duration/24))
  const data=mapData()
  for(const ws of players.keys())ws.send(data)
@@ -126,7 +126,7 @@ function coll(x,z,r){return blocks.find(o=>Math.abs(o.x-x)<o.w/2+r&&Math.abs(o.z
 function move(p,x,z,r=.32){
  let a=clamp(p.x+x,-74.6,74.6),b=clamp(p.z+z,-74.6,74.6)
  const blocked=(x,z)=>p.vy===undefined?(inside(x,z,r)||coll(x,z,r)):blocks.some(o=>
-  (o.type==='pine'||o.h>p.y+.001)&&Math.abs(o.x-x)<o.w/2+r&&Math.abs(o.z-z)<o.d/2+r)
+  (o.type==='pine'||o.type==='river'||o.h>p.y+.001)&&Math.abs(o.x-x)<o.w/2+r&&Math.abs(o.z-z)<o.d/2+r)
  if(!blocked(a,p.z))p.x=a
  if(!blocked(p.x,b))p.z=b
 }
@@ -141,10 +141,36 @@ function ray(p,y,v,o,w,h,d,base=0){
  }
  return lo
 }
+const ailments={
+ walker:['slow',2],runner:['fatigue',3],hound:['bleed',3],crawler:['cripple',2.5],
+ alien:['shock',3],spitter:['poison',5],stinker:['choke',3],burst:['concussion',3],
+ witch:['curse',5],stitcher:['snare',1.8],boss:['stagger',1.5]
+}
+function afflict(p,type){
+ if(!p.hp||safe(p)||!ailments[type])return
+ const [name,duration]=ailments[type]
+ p.lastHit=type
+ p.effects[name]=duration
+ movementPenalty(p)
+}
+function movementPenalty(p){
+ const e=p.effects
+ p.slow=Math.max(e.snare||0,e.slow||0,e.cripple||0,e.stagger||0)
+ return e.snare?.4:e.stagger?.5:e.cripple?.55:e.slow?.7:1
+}
+function cleanse(p){p.effects={};p.slow=0;p.shove=null}
+function decay(p,dt){
+ for(const [key,left] of Object.entries(p.effects)){
+  if(key==='poison'||key==='bleed')hurt(p,Math.min(dt,left)*(key==='poison'?2:1.5))
+  if(!p.hp)return
+  if(left<=dt)delete p.effects[key]
+  else p.effects[key]-=dt
+ }
+}
 function hurt(p,n,enemy=false){
- if(safe(p))return
+ if(!p.hp||safe(p))return
  if(enemy&&p.hp>0)events.push(['impact',p.id,n])
- p.hp=Math.max(0,p.hp-n);if(!p.hp)p.down=12}
+ p.hp=Math.max(0,p.hp-n);if(!p.hp){p.down=12;cleanse(p)}else afflict(p,enemy)}
 function hit(m,n,owner){
  if(m.hp<=0)return
  m.hp-=n;events.push(['blood',m.x,(m.y||0)+m.h*.57,m.z,m.hp<=0?35:10])
@@ -163,7 +189,7 @@ function zone(o,type,life,r,owner){items.push({id:++id,x:o.x,z:o.z,y:.1,type,lif
 function blast(o,r,n,owner,friendly=0){
  events.push(['boom',o.x,.65,o.z,100])
  for(const m of mobs)if(n&&m.hp>0&&dist(m,o)<r)hit(m,n,owner)
- for(const p of team())if(p.hp&&dist(p,o)<r&&friendly)hurt(p,friendly,!!o.type&&o.type==='burst')
+ for(const p of team())if(p.hp&&dist(p,o)<r&&friendly)hurt(p,friendly,o.type)
  for(const b of build)if(dist(b,o)<r)b.hp-=friendly
 }
 // Transform the ray into the dog's frame so a side shot can hit its long body.
@@ -198,7 +224,7 @@ function use(p){
  return
  }
  if(!p.gear[g]||g===6&&build.some(b=>b.type==='turret'&&b.owner===p.id))return
- if(g===8){if(p.hp===100)return;p.hp=Math.min(100,p.hp+60)}
+ if(g===8){if(p.hp===100)return;p.hp=Math.min(100,p.hp+(p.effects.curse?30:60))}
  else if(g<6){
  items.push({id:++id,type:['pipe','fuel','flare'][g-3],x:p.x,y:p.y+1.62,z:p.z,v:v.map(x=>x*16),life:2.5,owner:p.id})
  }else{
@@ -238,7 +264,7 @@ function leap(m,t,dt){
   const d=dist(m,p)
   if(!p.hp||safe(p)||d>3.6||horde.obstacle(m,p,cover,0))continue
   const a=d>.05?Math.atan2(p.x-m.x,p.z-m.z):m.a
-  hurt(p,38,true)
+  hurt(p,38,'boss')
   p.shove={x:Math.sin(a),z:Math.cos(a),left:.36}
  }
  for(const b of build)if(dist(m,b)<4)b.hp-=170
@@ -248,13 +274,13 @@ function leap(m,t,dt){
 // Vertical movement is simulated on the host, including step-off and landing.
 function floorAt(p){
  let floor=0
- for(const o of blocks)if(o.type!=='pine'&&o.h<=p.y+.001&&
+ for(const o of blocks)if(o.type!=='pine'&&o.type!=='river'&&o.h<=p.y+.001&&
   Math.abs(p.x-o.x)<o.w/2+.32&&Math.abs(p.z-o.z)<o.d/2+.32)floor=Math.max(floor,o.h)
  return floor
 }
 function vertical(p,dt){
  const floor=floorAt(p)
- if(p.jumpPressed&&p.vy===0&&Math.abs(p.y-floor)<.001)p.vy=8.6
+ if(p.jumpPressed&&!p.effects.cripple&&p.vy===0&&Math.abs(p.y-floor)<.001)p.vy=8.6
  p.jumpPressed=false
  p.y+=p.vy*dt-10*dt*dt;p.vy-=20*dt
  if(p.y<=floor){p.y=floor;p.vy=0}
@@ -292,7 +318,7 @@ function projectile(o,dt){
  o.x+=v[0]*stop;o.y+=v[1]*stop;o.z+=v[2]*stop;o.vy-=o.g*dt
  if(!impact)return
  const acid=o.type==='spit'
- if(victim)hurt(victim,acid?8:11,true)
+ if(victim)hurt(victim,acid?8:11,acid?'spitter':'alien')
  else if(wall?.hp)wall.hp-=acid?16:20
  if(acid&&(!wall||o.y>=wall.h)){
   const h=wall?.h??(victim?floorAt(victim):0)
@@ -316,21 +342,24 @@ function tick(dt=.05){
   for(let i=0;i<6;i++)move(p,v.x*step/6,v.z*step/6)
   if((v.left-=dt)<=0)p.shove=null
  }
- let dx=!!(p.k&8)-!!(p.k&4),dz=!!(p.k&1)-!!(p.k&2),s=(p.slow>0?2:(p.k&16?6:4)*rush())*dt/(Math.hypot(dx,dz)||1)
+ let dx=!!(p.k&8)-!!(p.k&4),dz=!!(p.k&1)-!!(p.k&2),s=movementPenalty(p)*(p.k&16&&!p.effects.fatigue&&!p.effects.choke?6:4)*rush()*dt/(Math.hypot(dx,dz)||1)
  move(p,(Math.cos(p.a)*dx+Math.sin(p.a)*dz)*s,(Math.sin(p.a)*dx-Math.cos(p.a)*dz)*s)
- if(safe(p)){p.slow=0;p.shove=null;p.fire=p.hold=false;continue}
- p.slow-=dt;p.cd-=dt
- if(p.reload>0&&(p.reload-=dt)<=0)p.ammo[p.gun]=guns[p.gun][0]
+ if(safe(p)){cleanse(p);p.fire=p.hold=false;continue}
+ decay(p,dt)
+ if(!p.hp)continue
+ movementPenalty(p)
+ p.cd-=dt*(p.effects.shock?.55:1)
+ if(p.reload>0&&(p.reload-=dt*(p.effects.concussion?.5:1))<=0)p.ammo[p.gun]=guns[p.gun][0]
  if((p.fire||p.hold)&&p.cd<=0&&p.reload<=0)use(p)
  p.fire=false
  }
- if(!breakLeft&&spawned<quota&&mobs.length<52+players.size*12&&(next-=dt)<=0){
+ if(!breakLeft&&(!musicMode||roundLeft>0)&&spawned<quota&&mobs.length<52+players.size*12&&(next-=dt)<=0){
   const slot=spawned%20
   const roster=['walker','walker','alien','walker','spitter','runner','walker','walker','hound','hound',
    'walker','burst','walker','crawler','walker','witch','walker','stitcher','stinker','walker']
   if(spawn(roster[slot]))spawned++
   // Fit larger waves into the available song time even during breakdowns.
-  next+=Math.min(.29/(1+.26*(players.size-1)),.85*roundLeft*speed/Math.max(1,quota-spawned))
+  next+=Math.min((musicMode?.16:.29)/(1+.26*(players.size-1)),.85*roundLeft*speed/Math.max(1,quota-spawned))
  }
  for(const o of [...items]){
  o.life-=dt
@@ -351,8 +380,8 @@ function tick(dt=.05){
  if(o.type==='fire')for(const m of mobs)if(dist(o,m)<o.r)hit(m,80*dt,o.owner)
  for(const p of team())if(p.hp&&!safe(p)&&dist(p,o)<o.r){
  if(o.type==='acid'&&Math.abs(p.y-o.y)<.32)hurt(p,7*dt)
- if(o.type==='gas')hurt(p,7*dt)
- if(o.type==='supply'&&o.life>0){p.hp=Math.min(100,p.hp+25);p.gear[[3,4,5,7,8][Math.floor(rand()*5)]]++;o.life=0}
+ if(o.type==='gas'){hurt(p,7*dt);afflict(p,'stinker')}
+ if(o.type==='supply'&&o.life>0){p.hp=Math.min(100,p.hp+(p.effects.curse?12.5:25));p.gear[[3,4,5,7,8][Math.floor(rand()*5)]]++;o.life=0}
  }
  }
  items=items.filter(o=>o.life>0)
@@ -383,7 +412,7 @@ function tick(dt=.05){
  if(m.type==='walker')s*=1+.95*clamp((speed-1)/.8,0,1)
  if(m.rage)s*=3.35
  if(m.type==='stitcher'&&d<8&&d>2&&t.hp&&m.cd<=0&&!blocks.some(b=>ray(m,1,[dx,0,dz],b,b.w,b.h,b.d)<d)){
- t.slow=1.8;move(t,-dx*.55,-dz*.55);m.cd=3;events.push(['line',m.x,1,m.z,t.x,1,t.z,-1])
+ afflict(t,'stitcher');move(t,-dx*.55,-dz*.55);m.cd=3;events.push(['line',m.x,1,m.z,t.x,1,t.z,-1])
  }
  // A blocking barricade takes priority over reaching through it.
  const barrier=horde.obstacle(m,t,build,r)
@@ -396,7 +425,7 @@ function tick(dt=.05){
  if(close){
  if(ready&&t.hp&&m.cd<=0){
  if(m.type==='burst'){hit(m,999,0);continue}
- hurt(t,m.dmg,true);m.cd=m.type==='hound'?.85:1
+ hurt(t,m.dmg,m.type);m.cd=m.type==='hound'?.85:1
  if(m.type==='stinker')zone(m,'gas',3,2)
  if(boss)blast(m,3,0,0,6)
  }
@@ -424,28 +453,41 @@ function advance(now){
   level++;wave(now)
  }
  song=score.position(level,(now-epoch)/1000)
- if(round&&elapsedLoop!==song.loop){
-  round=breakLeft=0;mobs=mobs.filter(m=>m.type==='boss')
- }
+ const clock=(now-epoch)/1000
+ const track=score.tracks[song.index],cues=track?.cues||[]
+ const fast=song.bpm>=160
+ // Trigger only on entry into a blast section. Keep enemies, traps and shots alive.
+ const musical=!song.silent&&cues.some(c=>c[1]>=160)
+ const looped=elapsedLoop!==song.loop
  elapsedLoop=song.loop
- // Budget each attack in real song seconds. Music and player control continue during lulls.
- const combat=(song.duration-6*(rounds-1))/rounds
- const number=Math.min(rounds,Math.floor(song.offset/(combat+6))+1)
- if(number!==round){
-  round=number;roundStart=(round-1)*(combat+6);breakLeft=0
-  spawned=0;next=.05;phase='wave'
+ function begin(n){
+  round=n;spawned=0;next=.01
   quota=Math.min(80,Math.round((16+4*(players.size-1))*total/150*1.5**(round-1)))
  }
- roundLeft=Math.max(0,roundStart+combat-song.offset)
- if(round<rounds&&roundLeft===0){
-  if(!breakLeft){
-   mobs=[];items=items.filter(o=>o.type==='supply')
-   for(const p of team()){p.slow=0;p.shove=null}
+ song.analyzing=!!track?.browserTiming&&!musical&&clock<6
+ if(song.analyzing){
+  quota=round=spawned=breakLeft=roundLeft=0
+ }else if(musical){
+  if(!musicMode){round=spawned=quota=0;lastFast=false}
+  musicMode=true;breakLeft=0
+  if(fast&&(!lastFast||looped)&&clock-lastKick>=3){
+   lastKick=clock;begin(round+1)
   }
-  breakLeft=roundStart+combat+6-song.offset
+  kickAge=clock-lastKick
+  roundLeft=Math.max(0,8-kickAge)
+  lastFast=fast
+ }else{
+  if(musicMode||looped)round=0
+  musicMode=lastFast=false;kickAge=99
+  const combat=(song.duration-6*(rounds-1))/rounds
+  const number=Math.min(rounds,Math.floor(song.offset/(combat+6))+1)
+  if(number!==round)begin(number)
+  roundStart=(round-1)*(combat+6)
+  roundLeft=Math.max(0,roundStart+combat-song.offset)
+  breakLeft=round<rounds&&!roundLeft?roundStart+combat+6-song.offset:0
  }
- if(phase==='wave'&&!breakLeft&&team().some(p=>p.hp&&!safe(p)&&p.z<map.gates[1].z)){
-  phase='boss'
+ if(!bossSent&&!breakLeft&&team().some(p=>p.hp&&!safe(p)&&p.z<map.gates[1].z)){
+  phase='boss';bossSent=true
   for(let i=0;i<level;i++)spawn('boss')
  }
  const target=song.bpm>=160?1.8:song.bpm>=140?1.32:song.bpm>=105?1:song.bpm>=80?.72:.45
@@ -458,7 +500,7 @@ setInterval(()=>{
  advance(performance.now())
  const upcoming=score.tracks[score.indexAt(level+1)].title
  for(const p of team())p.safe=safe(p)
- const data=JSON.stringify({song,upcoming,round,rounds,breakLeft,roundLeft,speed,rush:rush(),phase,level,total,kills,time,wait,players:team(),mobs,build,items,events},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
+ const data=JSON.stringify({musicMode,kickAge:Number.isFinite(kickAge)?kickAge:99,quota,spawned,song,upcoming,round,rounds,breakLeft,roundLeft,speed,rush:rush(),phase,level,total,kills,time,wait,players:team(),mobs,build,items,events},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
  for(const ws of players.keys())if(ws.bufferedAmount<131072)ws.send(data)
  events=[]
 },50)

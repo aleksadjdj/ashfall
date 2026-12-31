@@ -9,3 +9,19 @@ Share the HTTPS address and password privately. Players enter the password, ente
 This build expects HTTPS termination at the host. Keep the LAN build for local play. No music is included. Without audio the game uses a steady speed. Only include audio that you have permission to share with players. Use the music directory for custom OGG Vorbis, OGG Opus or 16-bit PCM WAV files.
 
 Do not commit passwords or .env files.
+
+Waves start when a track enters a blast section (tempo cue of 160 or higher).
+A three-second cooldown prevents rapid repeat triggers. The host gives
+each wave up to eight seconds to spawn, subject to the live enemy limit.
+Tracks with no blast cues and silent games use timed waves. Living enemies
+keep fighting across breaks and song loops. Wardens arrive after crossing
+the second landmark.
+
+G toggles diagnostics. Tempo is the game's estimated intensity cue.
+Debuff durations use game seconds and follow the speed multiplier.
+Walkers slow you by 30% for two seconds. Spit poisons you for five
+seconds at 2 HP per second. Dogs cause bleeding. Crawlers prevent
+jumping and slow you. Runners and gas disable sprint. Alien shock
+slows firing. Explosions slow reloading. Witches halve healing.
+Stitchers snare and Wardens stagger. Repeat hits refresh the timer.
+The strongest movement penalty wins. Shelter clears all effects.

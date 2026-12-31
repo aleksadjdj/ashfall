@@ -5,15 +5,20 @@ const overlaps=(a,b,gap=0)=>Math.abs(a.x-b.x)<(a.w+b.w)/2+gap&&Math.abs(a.z-b.z)
 function generate(){
  const cover=[],pits=[],gates=[],route=[{x:0,z:69}]
  const add=(type,x,z,w,d,h)=>cover.push({type,x,z,w,d,h})
+ const types=['bridge','cave','gate']
+ for(let i=2;i>0;i--){const j=Math.floor(random(0,i+1));[types[i],types[j]]=[types[j],types[i]]}
  let side=Math.random()<.5?-1:1
  for(const center of [35,0,-35]){
-  const z=center+Math.round(random(-2,2)),x=side*Math.round(random(11,42))
-  side*=-1
-  gates.push({x,z})
-  route.push({x,z:z+4},{x,z:z-4})
+  const z=center+Math.round(random(-4,4)),x=side*Math.round(random(10,45))
+  if(Math.random()<.72)side*=-1
+  const kind=types.pop(),span=kind==='gate'?4:10
+  gates.push({x,z,kind})
+  route.push({x,z:z+span},{x,z:z-span})
   for(const dir of [-1,1]){
-   const w=75-dir*x-4
-   add('fence',x+dir*(4+w/2),z,w,1,3.8)
+   const w=75-dir*x-4,cx=x+dir*(4+w/2)
+   if(kind==='bridge')add('river',cx,z,w,14,1.25)
+   else if(kind==='cave')add('cliff',cx,z,w,14,9)
+   else add('fence',cx,z,w,1,3.8)
   }
  }
  const x=Math.round(random(-44,44)),z=-68
@@ -37,7 +42,8 @@ function generate(){
    cover.push(o);made++
   }
  }
- place('house',38,()=>[random(6,10),random(5,9),random(3.6,6)])
+ place('wreck',12,()=>[4.8,2.2,1.5])
+ place('house',34,()=>[random(6,10),random(5,9),random(3.6,6)])
  place('platform',14,()=>[4,3,random(1,1.55)])
  place('crate',25,()=>[2,2,random(1.2,2.1)])
  place('pine',54,()=>[.86,.86,random(7,13)])
